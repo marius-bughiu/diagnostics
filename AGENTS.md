@@ -1,6 +1,6 @@
 # Forever CLR servicing instructions
 
-These instructions cover Forever CLR work on the .NET diagnostics in this fork. Target `net8-servicing` for .NET 8 servicing changes.
+These instructions cover Forever CLR work on the .NET diagnostics in this fork. Target `release/8.0` for .NET 8 servicing changes.
 
 - Use the owning component issue to record applicability to .NET 8, the backport commit and test results. Document the reason when an advisory is inapplicable. Record the component commit and its regression test in the owning advisory issue.
 - Use one release for each stable .NET 10 servicing release. Map `10.0.P` to Forever CLR `8.0.(100 + P)` for P from 1 to 99. The central version policy defines SDK feature-band and package identities. [Version policy](https://github.com/marius-bughiu/dotnet#release-versions)
