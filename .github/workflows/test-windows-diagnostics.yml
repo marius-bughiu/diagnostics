@@ -40,4 +40,6 @@ jobs:
           dotnet vstest $dll.FullName '--TestCaseFilter:FullyQualifiedName~LocalAssetTests'
       - name: Compile the Windows x64 native SOS extensions
         shell: cmd
-        run: eng\Build-Native.cmd -architecture x64 -configuration Release
+        run: |
+          git restore -- global.json
+          eng\Build-Native.cmd -architecture x64 -configuration Release
