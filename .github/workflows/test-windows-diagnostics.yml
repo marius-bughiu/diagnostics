@@ -1,0 +1,43 @@
+name: Test Windows diagnostics asset loading
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - src/Microsoft.Diagnostics.DebugServices.Implementation/**
+      - src/Microsoft.Diagnostics.ExtensionCommands/**
+      - src/SOS/**
+      - src/tests/Microsoft.Diagnostics.DebugServices.UnitTests/**
+      - .github/workflows/test-windows-diagnostics.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.134
+      - name: Build and test managed diagnostics asset selection
+        shell: pwsh
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          $config = Get-Content -Raw global.json | ConvertFrom-Json -AsHashtable
+          $config.sdk = @{ version = '8.0.134' }
+          $config | ConvertTo-Json -Depth 10 | Set-Content global.json
+          $project = 'src/tests/Microsoft.Diagnostics.DebugServices.UnitTests/Microsoft.Diagnostics.DebugServices.UnitTests.csproj'
+          dotnet build $project -c Release -p:RunTests=false
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dll = Get-ChildItem artifacts/bin/Microsoft.Diagnostics.DebugServices.UnitTests -Filter Microsoft.Diagnostics.DebugServices.UnitTests.dll -Recurse |
+            Where-Object FullName -Match 'Release.*net6.0' | Select-Object -First 1
+          if (!$dll) { throw 'Could not locate the net6.0 test assembly.' }
+          dotnet vstest $dll.FullName '--TestCaseFilter:FullyQualifiedName~LocalAssetTests'
+      - name: Compile the Windows x64 native SOS extensions
+        shell: cmd
+        run: eng\Build-Native.cmd -architecture x64 -configuration Release
