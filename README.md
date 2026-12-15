@@ -2,7 +2,7 @@
 
 Forever CLR is an independent, open-source project that maintains .NET 8 after Microsoft's end of support by backporting applicable security fixes. This repository builds diagnostic tools including `Forever.dotnet-trace` and the client library `Forever.Microsoft.Diagnostics.NETCore.Client`. The installed command remains `dotnet-trace`.
 
-The servicing branch here is [`release/8.0`](https://github.com/marius-bughiu/diagnostics/tree/release/8.0). Each stable .NET `10.0.P` servicing release maps to one Forever CLR `8.0.(100 + P)` release after all applicable advisories are resolved. For example, `10.0.16` maps to `8.0.116`. The SDK keeps its own feature-band version. Public NuGet packages use the `Forever.` prefix and preserve upstream assembly names. [Version policy](https://github.com/marius-bughiu/dotnet#release-versions)
+The servicing branch here is [`release/8.0`](https://github.com/marius-bughiu/diagnostics/tree/release/8.0). Each stable .NET 10 servicing release sets the cadence for a Forever CLR release after all applicable advisories are resolved. For .NET `10.0.16`, the initial Forever CLR version is `8.0.1160`. The final digit is reserved for corrections to a published release. The SDK keeps its own feature-band version. Public NuGet packages use the `Forever.` prefix and preserve upstream assembly names. [Release versions and correction rules](https://github.com/marius-bughiu/dotnet#release-versions)
 
 [Download Forever CLR releases](https://github.com/marius-bughiu/dotnet/releases) · [Track this component’s advisories](https://github.com/marius-bughiu/diagnostics/issues?q=is%3Aissue+label%3Anet8-servicing) · [Build this component](https://github.com/marius-bughiu/diagnostics/blob/release/8.0/.github/fork-release/build.md)
 
