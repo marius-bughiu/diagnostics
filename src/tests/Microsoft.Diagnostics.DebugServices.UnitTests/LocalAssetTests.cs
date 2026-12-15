@@ -109,19 +109,20 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
         {
             var shutdown = new ServiceEvent();
             var staging = new StagedSymbolFiles(shutdown);
+            using var store = new SOS.DirectorySymbolStore(Tracer.Instance, null, NewLocalFixturePath());
             using var source = new MemoryStream(new byte[] { 1, 2, 3 });
             var key = new SymbolStoreKey("v1", "library.pdb");
             var other = new SymbolStoreKey("v2", "library.pdb");
-            string first = staging.GetOrCreate(key, source);
+            string first = staging.GetOrCreate(store, key, source);
             string second;
             try
             {
-                Assert.Equal(first, staging.GetExisting(key));
-                Assert.Null(staging.GetExisting(other));
-                Assert.Equal(first, staging.GetOrCreate(key, source));
+                Assert.Equal(first, staging.GetExisting(store, key));
+                Assert.Null(staging.GetExisting(store, other));
+                Assert.Equal(first, staging.GetOrCreate(store, key, source));
                 Assert.Equal(source.ToArray(), File.ReadAllBytes(first));
                 source.Position = 0;
-                second = staging.GetOrCreate(other, source);
+                second = staging.GetOrCreate(store, other, source);
                 Assert.NotEqual(first, second);
                 Assert.Equal(source.ToArray(), File.ReadAllBytes(second));
             }
@@ -129,10 +130,10 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             {
                 shutdown.Fire();
             }
-            Assert.Null(staging.GetExisting(key));
+            Assert.Null(staging.GetExisting(store, key));
             Assert.False(File.Exists(first));
             Assert.False(File.Exists(second));
-            Assert.Null(staging.GetOrCreate(key, source));
+            Assert.Null(staging.GetOrCreate(store, key, source));
         }
 
         [Fact]
@@ -152,14 +153,14 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             {
                 using var firstSource = new MemoryStream(new byte[] { 1 });
                 using var secondSource = new MemoryStream(new byte[] { 2 });
-                string firstPath = service.StagedFiles.GetOrCreate(With(first), firstSource);
+                string firstPath = service.StagedFiles.GetOrCreate(service.CurrentStore, With(first), firstSource);
                 Assert.NotNull(firstPath);
                 Assert.Equal(firstPath, service.DownloadFile(With(first)));
                 Assert.Null(service.DownloadFile(With(second)));
                 Assert.Null(service.DownloadFile(With(sameBytesOtherAlgorithm)));
                 Assert.Null(service.DownloadFile(identity));
 
-                string secondPath = service.StagedFiles.GetOrCreate(With(second), secondSource);
+                string secondPath = service.StagedFiles.GetOrCreate(service.CurrentStore, With(second), secondSource);
                 Assert.NotNull(secondPath);
                 Assert.NotEqual(firstPath, secondPath);
                 Assert.Equal(new byte[] { 2 }, File.ReadAllBytes(secondPath));
@@ -202,6 +203,55 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             }
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ChangingDirectoriesUsesTheNewStoreAndPreservesOutstandingFiles(bool disableFirst)
+        {
+            var host = new SymbolServiceTests();
+            var service = new SymbolService(host);
+            string module = typeof(LocalAssetTests).Assembly.Location;
+            string name = Path.GetFileName(module);
+            using FileStream stream = File.OpenRead(module);
+            using var reader = new PEReader(stream);
+            SymbolStoreKey key = PEFileKeyGenerator.GetKey(name,
+                unchecked((uint)reader.PEHeaders.CoffHeader.TimeDateStamp), (uint)reader.PEHeaders.PEHeader.SizeOfImage);
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            string first = Directory.CreateDirectory(Path.Combine(directory, "first")).FullName;
+            string second = Directory.CreateDirectory(Path.Combine(directory, "second")).FullName;
+            string staged = null;
+            try
+            {
+                service.AddDirectoryPath(first);
+                using var original = new MemoryStream(new byte[] { 1, 2, 3 });
+                staged = service.StagedFiles.GetOrCreate(service.CurrentStore, key, original);
+                Assert.NotNull(staged);
+                Assert.Equal(staged, service.DownloadFile(key));
+                service.AddDirectoryPath(first);
+                Assert.Equal(staged, service.DownloadFile(key));
+
+                if (disableFirst)
+                {
+                    service.DisableSymbolStore();
+                    Assert.Null(service.DownloadFile(key));
+                }
+                // Reopening the same directory creates a different provider instance whose
+                // path compares equal. Prepending a different directory changes search priority.
+                string selected = disableFirst ? first : second;
+                string replacement = Path.Combine(selected, name);
+                File.Copy(module, replacement);
+                service.AddDirectoryPath(selected);
+                Assert.Equal(replacement, service.DownloadFile(key));
+                Assert.Equal(original.ToArray(), File.ReadAllBytes(staged));
+            }
+            finally
+            {
+                ((ServiceEvent)host.OnShutdownEvent).Fire();
+                Directory.Delete(directory, recursive: true);
+            }
+            Assert.False(File.Exists(staged));
+        }
+
         [Fact]
         public void DownloadFileUsesTheStagedCopyWhenTheLocalProviderHasNoEntry()
         {
@@ -215,7 +265,7 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
                 SymbolStoreKey key = PEFileKeyGenerator.GetKey("library.dll", 1, 16);
                 Assert.Null(service.DownloadFile(key));
                 using var source = new MemoryStream(new byte[] { 1, 2, 3 });
-                string staged = service.StagedFiles.GetOrCreate(key, source);
+                string staged = service.StagedFiles.GetOrCreate(service.CurrentStore, key, source);
                 Assert.NotNull(staged);
                 Assert.Equal(staged, service.DownloadFile(key));
             }

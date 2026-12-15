@@ -37,7 +37,8 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
         private readonly IHost _host;
         internal StagedSymbolFiles StagedFiles { get; }
         private string _defaultSymbolCache;
-        private SymbolStore.SymbolStores.SymbolStore _symbolStore;
+        private volatile SymbolStore.SymbolStores.SymbolStore _symbolStore;
+        internal SymbolStore.SymbolStores.SymbolStore CurrentStore => _symbolStore;
 
         public SymbolService(IHost host)
         {
@@ -421,15 +422,17 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
         {
             string downloadFilePath = null;
 
-            if (IsSymbolStoreEnabled)
+            // Capture the same chain for lookup, retrieval and staging if settings change during a request.
+            SymbolStore.SymbolStores.SymbolStore store = CurrentStore;
+            if (store != null)
             {
-                string staged = StagedFiles.GetExisting(key);
+                string staged = StagedFiles.GetExisting(store, key);
                 if (staged != null)
                 {
                     return staged;
                 }
 
-                using SymbolStoreFile file = GetSymbolStoreFile(key);
+                using SymbolStoreFile file = GetSymbolStoreFile(store, key);
                 if (file != null)
                 {
                     try
@@ -442,7 +445,7 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                         // If the downloaded doesn't already exists on disk in the cache, then write it to a temporary location.
                         if (!PathUtilities.IsSafeAbsoluteLocalPath(downloadFilePath) || !File.Exists(downloadFilePath))
                         {
-                            downloadFilePath = StagedFiles.GetOrCreate(key, file.Stream);
+                            downloadFilePath = StagedFiles.GetOrCreate(store, key, file.Stream);
                         }
                     }
                     catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
@@ -474,7 +477,7 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                 else if (IsSymbolStoreEnabled && !string.IsNullOrEmpty(imagePath))
                 {
                     SymbolStoreKey key = PEFileKeyGenerator.GetKey(GetFilePathForLookup(imagePath), imageTimestamp, imageSize);
-                    peStream = GetSymbolStoreFile(key)?.Stream;
+                    peStream = GetSymbolStoreFile(_symbolStore, key)?.Stream;
                 }
                 if (peStream != null)
                 {
@@ -933,7 +936,7 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                     {
                         Debug.Assert(codeViewEntry.MinorVersion == ImageDebugDirectory.PortablePDBMinorVersion);
                         SymbolStoreKey key = PortablePDBFileKeyGenerator.GetKey(pdbPath, data.Guid);
-                        pdbStream = GetSymbolStoreFile(key)?.Stream;
+                        pdbStream = GetSymbolStoreFile(_symbolStore, key)?.Stream;
                     }
                     if (pdbStream == null)
                     {
@@ -1048,14 +1051,14 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
         /// <summary>
         /// Attempts to download/retrieve from cache the key.
         /// </summary>
+        /// <param name="store">symbol store chain for the request</param>
         /// <param name="key">index of the file to retrieve</param>
         /// <returns>stream or null</returns>
-        private SymbolStoreFile GetSymbolStoreFile(SymbolStoreKey key)
+        private static SymbolStoreFile GetSymbolStoreFile(SymbolStore.SymbolStores.SymbolStore store, SymbolStoreKey key)
         {
-            Debug.Assert(IsSymbolStoreEnabled);
             try
             {
-                return _symbolStore.GetFile(key, CancellationToken.None).GetAwaiter().GetResult();
+                return store?.GetFile(key, CancellationToken.None).GetAwaiter().GetResult();
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or BadImageFormatException or IOException)
             {

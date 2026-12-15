@@ -6,15 +6,20 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.SymbolStore;
+using Store = Microsoft.SymbolStore.SymbolStores.SymbolStore;
 
 namespace Microsoft.Diagnostics.DebugServices.Implementation
 {
     internal sealed class StagedSymbolFiles
     {
-        private readonly Dictionary<(string Index, string Checksums), string> _paths = new();
+        // Stores define value equality by their own path or URL. Staging belongs to the exact
+        // provider chain that supplied the file, including its backing stores.
+        private readonly ConditionalWeakTable<Store, Dictionary<(string Index, string Checksums), string>> _entries = new();
+        private readonly List<string> _ownedPaths = new();
         private bool _shutdown;
 
         internal StagedSymbolFiles(IServiceEvent shutdown)
@@ -22,11 +27,11 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
             shutdown.RegisterOneShot(Cleanup);
         }
 
-        internal string GetExisting(SymbolStoreKey key)
+        internal string GetExisting(Store store, SymbolStoreKey key)
         {
-            lock (_paths)
+            lock (_ownedPaths)
             {
-                return GetExistingUnderLock(GetCacheKey(key));
+                return GetExistingUnderLock(store, GetCacheKey(key));
             }
         }
 
@@ -40,8 +45,9 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
             return (key.Index, string.Join(";", checksums.OrderBy(value => value, StringComparer.Ordinal)));
         }
 
-        private string GetExistingUnderLock((string Index, string Checksums) cacheKey) =>
-            _paths.TryGetValue(cacheKey, out string path) && PathUtilities.IsSafeAbsoluteLocalPath(path) && File.Exists(path) ? path : null;
+        private string GetExistingUnderLock(Store store, (string Index, string Checksums) cacheKey) =>
+            !_shutdown && _entries.TryGetValue(store, out Dictionary<(string Index, string Checksums), string> entries) &&
+            entries.TryGetValue(cacheKey, out string path) && PathUtilities.IsSafeAbsoluteLocalPath(path) && File.Exists(path) ? path : null;
 
         internal static string ResolveStagingDirectory(string directory)
         {
@@ -57,16 +63,16 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
             return PathUtilities.IsSafeAbsoluteLocalPath(directory) ? directory : null;
         }
 
-        internal string GetOrCreate(SymbolStoreKey key, Stream source)
+        internal string GetOrCreate(Store store, SymbolStoreKey key, Stream source)
         {
-            lock (_paths)
+            lock (_ownedPaths)
             {
                 if (_shutdown)
                 {
                     return null;
                 }
                 (string Index, string Checksums) cacheKey = GetCacheKey(key);
-                string existing = GetExistingUnderLock(cacheKey);
+                string existing = GetExistingUnderLock(store, cacheKey);
                 if (existing != null)
                 {
                     return existing;
@@ -87,7 +93,8 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                     {
                         source.CopyTo(output);
                     }
-                    _paths[cacheKey] = path;
+                    _ownedPaths.Add(path);
+                    _entries.GetOrCreateValue(store)[cacheKey] = path;
                     return path;
                 }
                 catch
@@ -100,14 +107,14 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
 
         private void Cleanup()
         {
-            lock (_paths)
+            lock (_ownedPaths)
             {
                 _shutdown = true;
-                foreach (string path in _paths.Values)
+                foreach (string path in _ownedPaths)
                 {
                     Delete(path);
                 }
-                _paths.Clear();
+                _ownedPaths.Clear();
             }
         }
 
