@@ -4,7 +4,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection.PortableExecutable;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Diagnostics.DebugServices.Implementation;
+using Microsoft.FileFormats.PE;
 using Microsoft.SymbolStore;
 using Microsoft.SymbolStore.KeyGenerators;
 using Xunit;
@@ -106,16 +110,18 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             var shutdown = new ServiceEvent();
             var staging = new StagedSymbolFiles(shutdown);
             using var source = new MemoryStream(new byte[] { 1, 2, 3 });
-            string first = staging.GetOrCreate("v1", "library.pdb", source);
+            var key = new SymbolStoreKey("v1", "library.pdb");
+            var other = new SymbolStoreKey("v2", "library.pdb");
+            string first = staging.GetOrCreate(key, source);
             string second;
             try
             {
-                Assert.Equal(first, staging.GetExisting("v1"));
-                Assert.Null(staging.GetExisting("unknown"));
-                Assert.Equal(first, staging.GetOrCreate("v1", "library.pdb", source));
+                Assert.Equal(first, staging.GetExisting(key));
+                Assert.Null(staging.GetExisting(other));
+                Assert.Equal(first, staging.GetOrCreate(key, source));
                 Assert.Equal(source.ToArray(), File.ReadAllBytes(first));
                 source.Position = 0;
-                second = staging.GetOrCreate("v2", "library.pdb", source);
+                second = staging.GetOrCreate(other, source);
                 Assert.NotEqual(first, second);
                 Assert.Equal(source.ToArray(), File.ReadAllBytes(second));
             }
@@ -123,10 +129,77 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             {
                 shutdown.Fire();
             }
-            Assert.Null(staging.GetExisting("v1"));
+            Assert.Null(staging.GetExisting(key));
             Assert.False(File.Exists(first));
             Assert.False(File.Exists(second));
-            Assert.Null(staging.GetOrCreate("v1", "library.pdb", source));
+            Assert.Null(staging.GetOrCreate(key, source));
+        }
+
+        [Fact]
+        public void StagedPathsKeepDifferentPdbChecksumRequestsSeparate()
+        {
+            var host = new SymbolServiceTests();
+            var service = new SymbolService(host);
+            string directory = NewLocalFixturePath();
+            service.AddAutomaticDirectoryPath(directory);
+            SymbolStoreKey identity = PEFileKeyGenerator.GetKey("library.pdb", 1, 16);
+            var first = new PdbChecksum("SHA256", new byte[] { 1 });
+            var second = new PdbChecksum("SHA256", new byte[] { 2 });
+            var sameBytesOtherAlgorithm = new PdbChecksum("SHA512", new byte[] { 1 });
+            SymbolStoreKey With(params PdbChecksum[] checksums) =>
+                new SymbolStoreKey(identity.Index, identity.FullPathName, pdbChecksums: checksums);
+            try
+            {
+                using var firstSource = new MemoryStream(new byte[] { 1 });
+                using var secondSource = new MemoryStream(new byte[] { 2 });
+                string firstPath = service.StagedFiles.GetOrCreate(With(first), firstSource);
+                Assert.NotNull(firstPath);
+                Assert.Equal(firstPath, service.DownloadFile(With(first)));
+                Assert.Null(service.DownloadFile(With(second)));
+                Assert.Null(service.DownloadFile(With(sameBytesOtherAlgorithm)));
+                Assert.Null(service.DownloadFile(identity));
+
+                string secondPath = service.StagedFiles.GetOrCreate(With(second), secondSource);
+                Assert.NotNull(secondPath);
+                Assert.NotEqual(firstPath, secondPath);
+                Assert.Equal(new byte[] { 2 }, File.ReadAllBytes(secondPath));
+                Assert.Equal(firstPath, service.DownloadFile(With(first)));
+                Assert.Equal(secondPath, service.DownloadFile(With(second)));
+            }
+            finally
+            {
+                ((ServiceEvent)host.OnShutdownEvent).Fire();
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task AutomaticDirectoryChecksTheCandidateBeforeItsProviderOpensIt(bool accepted)
+        {
+            string module = typeof(LocalAssetTests).Assembly.Location;
+            string directory = Path.GetDirectoryName(module);
+            using FileStream stream = File.OpenRead(module);
+            using var reader = new PEReader(stream);
+            SymbolStoreKey key = PEFileKeyGenerator.GetKey(Path.GetFileName(module),
+                (uint)reader.PEHeaders.CoffHeader.TimeDateStamp, (uint)reader.PEHeaders.PEHeader.SizeOfImage);
+            var checks = new List<string>();
+            using var store = new AutomaticDirectorySymbolStore(Tracer.Instance, null, directory, path =>
+            {
+                checks.Add(path);
+                return accepted;
+            });
+            using SymbolStoreFile file = await store.GetFile(key, CancellationToken.None);
+            Assert.Equal(new[] { module }, checks);
+            if (accepted)
+            {
+                Assert.NotNull(file);
+                Assert.Equal(module, file.FileName);
+            }
+            else
+            {
+                Assert.Null(file);
+            }
         }
 
         [Fact]
@@ -142,7 +215,7 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
                 SymbolStoreKey key = PEFileKeyGenerator.GetKey("library.dll", 1, 16);
                 Assert.Null(service.DownloadFile(key));
                 using var source = new MemoryStream(new byte[] { 1, 2, 3 });
-                string staged = service.StagedFiles.GetOrCreate(key.Index, key.FullPathName, source);
+                string staged = service.StagedFiles.GetOrCreate(key, source);
                 Assert.NotNull(staged);
                 Assert.Equal(staged, service.DownloadFile(key));
             }

@@ -341,9 +341,22 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
             SymbolStore.SymbolStores.SymbolStore store = _symbolStore;
             symbolDirectoryPath = Path.GetFullPath(symbolDirectoryPath);
 
-            if (!IsDuplicateSymbolStore<DirectorySymbolStore>(store, (directorySymbolStore) => IsPathEqual(symbolDirectoryPath, directorySymbolStore.Directory)))
+            if (!IsDuplicateSymbolStore<DirectorySymbolStore>(store, (directorySymbolStore) =>
+                directorySymbolStore is not AutomaticDirectorySymbolStore && IsPathEqual(symbolDirectoryPath, directorySymbolStore.Directory)))
             {
                 SetSymbolStore(new DirectorySymbolStore(Tracer.Instance, store, symbolDirectoryPath));
+            }
+        }
+
+        /// <summary>
+        /// Register the directory of a dump for automatic local symbol lookup.
+        /// </summary>
+        public void AddAutomaticDirectoryPath(string directory)
+        {
+            if (PathUtilities.IsSafeAbsoluteLocalPath(directory) &&
+                !IsDuplicateSymbolStore<AutomaticDirectorySymbolStore>(_symbolStore, store => IsPathEqual(directory, store.Directory)))
+            {
+                SetSymbolStore(new AutomaticDirectorySymbolStore(Tracer.Instance, _symbolStore, directory, PathUtilities.IsSafeAbsoluteLocalPath));
             }
         }
 
@@ -410,7 +423,7 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
 
             if (IsSymbolStoreEnabled)
             {
-                string staged = StagedFiles.GetExisting(key.Index);
+                string staged = StagedFiles.GetExisting(key);
                 if (staged != null)
                 {
                     return staged;
@@ -429,7 +442,7 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                         // If the downloaded doesn't already exists on disk in the cache, then write it to a temporary location.
                         if (!PathUtilities.IsSafeAbsoluteLocalPath(downloadFilePath) || !File.Exists(downloadFilePath))
                         {
-                            downloadFilePath = StagedFiles.GetOrCreate(key.Index, key.FullPathName, file.Stream);
+                            downloadFilePath = StagedFiles.GetOrCreate(key, file.Stream);
                         }
                     }
                     catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)

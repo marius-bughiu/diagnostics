@@ -5,13 +5,16 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.SymbolStore;
 
 namespace Microsoft.Diagnostics.DebugServices.Implementation
 {
     internal sealed class StagedSymbolFiles
     {
-        private readonly Dictionary<string, string> _paths = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string Index, string Checksums), string> _paths = new();
         private bool _shutdown;
 
         internal StagedSymbolFiles(IServiceEvent shutdown)
@@ -19,16 +22,26 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
             shutdown.RegisterOneShot(Cleanup);
         }
 
-        internal string GetExisting(string index)
+        internal string GetExisting(SymbolStoreKey key)
         {
             lock (_paths)
             {
-                return GetExistingUnderLock(index);
+                return GetExistingUnderLock(GetCacheKey(key));
             }
         }
 
-        private string GetExistingUnderLock(string index) =>
-            _paths.TryGetValue(index, out string path) && PathUtilities.IsSafeAbsoluteLocalPath(path) && File.Exists(path) ? path : null;
+        private static (string Index, string Checksums) GetCacheKey(SymbolStoreKey key)
+        {
+            // The provider validates a PDB against the requested checksums. Reuse its result only
+            // for the same constraints. Encoding each field preserves unambiguous boundaries.
+            IEnumerable<string> checksums = key.PdbChecksums.Select(checksum =>
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(checksum.AlgorithmName)) + ":" +
+                Convert.ToBase64String(checksum.Checksum));
+            return (key.Index, string.Join(";", checksums.OrderBy(value => value, StringComparer.Ordinal)));
+        }
+
+        private string GetExistingUnderLock((string Index, string Checksums) cacheKey) =>
+            _paths.TryGetValue(cacheKey, out string path) && PathUtilities.IsSafeAbsoluteLocalPath(path) && File.Exists(path) ? path : null;
 
         internal static string ResolveStagingDirectory(string directory)
         {
@@ -44,7 +57,7 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
             return PathUtilities.IsSafeAbsoluteLocalPath(directory) ? directory : null;
         }
 
-        internal string GetOrCreate(string index, string fullPathName, Stream source)
+        internal string GetOrCreate(SymbolStoreKey key, Stream source)
         {
             lock (_paths)
             {
@@ -52,7 +65,8 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                 {
                     return null;
                 }
-                string existing = GetExistingUnderLock(index);
+                (string Index, string Checksums) cacheKey = GetCacheKey(key);
+                string existing = GetExistingUnderLock(cacheKey);
                 if (existing != null)
                 {
                     return existing;
@@ -65,7 +79,7 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                     return null;
                 }
 
-                string path = Path.Combine(directory, Path.GetRandomFileName() + "-" + PathUtilities.GetFileName(fullPathName));
+                string path = Path.Combine(directory, Path.GetRandomFileName() + "-" + PathUtilities.GetFileName(key.FullPathName));
                 Stream output = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 try
                 {
@@ -73,7 +87,7 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                     {
                         source.CopyTo(output);
                     }
-                    _paths[index] = path;
+                    _paths[cacheKey] = path;
                     return path;
                 }
                 catch
