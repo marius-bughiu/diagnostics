@@ -1,8 +1,11 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.IO;
 using Microsoft.Diagnostics.DebugServices.Implementation;
+using Microsoft.SymbolStore;
+using Microsoft.SymbolStore.KeyGenerators;
 using Xunit;
 
 namespace Microsoft.Diagnostics.DebugServices.UnitTests
@@ -65,6 +68,30 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             Assert.False(File.Exists(first));
             Assert.False(File.Exists(second));
             Assert.Null(staging.GetOrCreate("v1", "library.pdb", source));
+        }
+
+        [Fact]
+        public void DownloadFileUsesTheStagedCopyWhenTheLocalProviderHasNoEntry()
+        {
+            var host = new SymbolServiceTests();
+            var service = new SymbolService(host);
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                service.AddDirectoryPath(directory);
+                SymbolStoreKey key = PEFileKeyGenerator.GetKey("library.dll", 1, 16);
+                Assert.Null(service.DownloadFile(key));
+                using var source = new MemoryStream(new byte[] { 1, 2, 3 });
+                string staged = service.StagedFiles.GetOrCreate(key.Index, key.FullPathName, source);
+                Assert.NotNull(staged);
+                Assert.Equal(staged, service.DownloadFile(key));
+            }
+            finally
+            {
+                ((ServiceEvent)host.OnShutdownEvent).Fire();
+                Directory.Delete(directory);
+            }
         }
 
         [Fact]

@@ -51,7 +51,7 @@ namespace Microsoft.Diagnostics.DebugServices
             }
 
             // Query only the drive root. Do not probe a candidate file on a mapped drive.
-            var type = getDriveType(path.Substring(0, 2) + "\\");
+            DriveType type = getDriveType(path.Substring(0, 2) + "\\");
             return type is DriveType.Fixed or DriveType.Removable or DriveType.CDRom or DriveType.Ram;
         }
 

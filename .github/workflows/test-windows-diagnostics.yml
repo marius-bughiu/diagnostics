@@ -42,7 +42,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           [xml]$result = Get-Content -Raw "$env:RUNNER_TEMP/diagnostics-tests/local-assets.trx"
           $cases = @($result.TestRun.Results.UnitTestResult)
-          if ($cases.Count -lt 17 -or @($cases | Where-Object outcome -ne 'Passed').Count) {
+          if ($cases.Count -lt 18 -or @($cases | Where-Object outcome -ne 'Passed').Count) {
             throw "Expected the local asset validation cases to execute and pass."
           }
       - name: Verify the DbgShim host shutdown callback
@@ -66,7 +66,6 @@ jobs:
         run: |
           git restore -- global.json
           eng\Build-Native.cmd -architecture x64 -configuration Release
-
 
   linux-staging:
     runs-on: ubuntu-24.04
@@ -98,5 +97,5 @@ jobs:
           import os, pathlib, xml.etree.ElementTree as ET
           path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'diagnostics-linux/staging.trx'
           cases = ET.parse(path).findall('.//{*}UnitTestResult')
-          assert len(cases) >= 17 and all(case.get('outcome') == 'Passed' for case in cases)
+          assert len(cases) >= 18 and all(case.get('outcome') == 'Passed' for case in cases)
           PYTHON
