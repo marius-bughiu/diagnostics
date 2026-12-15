@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.Diagnostics.DebugServices.Implementation;
 using Microsoft.SymbolStore;
@@ -25,6 +26,28 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
                 Assert.Equal(@"Z:\", root);
                 return type;
             }));
+        }
+
+        [Theory]
+        [InlineData(FileAttributes.Directory, FileAttributes.Normal, true, 2)]
+        [InlineData(FileAttributes.Directory | FileAttributes.ReparsePoint, FileAttributes.Normal, false, 1)]
+        [InlineData(FileAttributes.Directory, FileAttributes.ReparsePoint, false, 2)]
+        public void InspectsOrdinaryComponentsInOrder(FileAttributes directory, FileAttributes file, bool expected, int expectedCount)
+        {
+            const string parent = @"C:\fixture";
+            const string path = parent + @"\library.dll";
+            var calls = new List<string>();
+            Assert.Equal(expected, PathUtilities.HasSafeWindowsComponents(path, component =>
+            {
+                calls.Add(component);
+                return component == parent ? directory : file;
+            }));
+            Assert.Equal(expectedCount, calls.Count);
+            Assert.Equal(parent, calls[0]);
+            if (expectedCount > 1)
+            {
+                Assert.Equal(path, calls[1]);
+            }
         }
 
         [Fact]

@@ -236,6 +236,58 @@ const WCHAR GetTargetDirectorySeparatorW()
     }
 }
 
+#ifndef FEATURE_PAL
+static bool HasSafeWindowsComponents(const WCHAR* path)
+{
+    std::wstring prefix(path);
+    for (size_t start = 3; start < prefix.size();)
+    {
+        size_t end = prefix.find_first_of(L"\\/", start);
+        if (end == std::wstring::npos)
+        {
+            end = prefix.size();
+        }
+        if (end > start)
+        {
+            // Validate literal Win32 names and their attributes from the root outward.
+            if (prefix[end - 1] == L'.' || prefix[end - 1] == L' ' || prefix.find(L':', start) < end)
+            {
+                return false;
+            }
+            std::wstring component = prefix.substr(0, end);
+            DWORD attributes = ::GetFileAttributesW(component.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES)
+            {
+                DWORD error = ::GetLastError();
+                if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+                {
+                    return false;
+                }
+            }
+            else if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            {
+                return false;
+            }
+        }
+        start = end + 1;
+    }
+    return true;
+}
+
+static bool HasSafeWindowsComponents(const char* path)
+{
+    // Match the code page used by SOS's ANSI file and loader APIs.
+    int length = ::MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
+    if (length <= 0)
+    {
+        return false;
+    }
+    std::wstring wide(length, L'\0');
+    return ::MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, path, -1, &wide[0], length) == length &&
+        HasSafeWindowsComponents(wide.c_str());
+}
+#endif
+
 template <typename T>
 static bool IsSafeAbsoluteLocalPathImpl(const T* path)
 {
@@ -261,7 +313,8 @@ static bool IsSafeAbsoluteLocalPathImpl(const T* path)
 
     WCHAR root[] = { static_cast<WCHAR>(path[0]), L':', L'\\', L'\0' };
     UINT type = ::GetDriveTypeW(root);
-    return type == DRIVE_FIXED || type == DRIVE_REMOVABLE || type == DRIVE_CDROM || type == DRIVE_RAMDISK;
+    return (type == DRIVE_FIXED || type == DRIVE_REMOVABLE || type == DRIVE_CDROM || type == DRIVE_RAMDISK) &&
+        HasSafeWindowsComponents(path);
 #endif
 }
 
