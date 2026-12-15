@@ -20,6 +20,7 @@
 #include "runtimeinfo.h"
 
 #ifdef FEATURE_PAL
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <dlfcn.h>
 #include <unistd.h>
@@ -297,9 +298,14 @@ LPCSTR Runtime::GetDacFilePath()
                 //
                 // Issue #https://github.com/dotnet/coreclr/issues/20205
                 LPCSTR tmpPath = m_target->GetTempDirectory();
-                if (tmpPath != nullptr) 
+                // TMPDIR may be relative. Resolve only the staging directory so
+                // the final path still names the DAC symlink, not its target.
+                char* stagingDirectory = tmpPath != nullptr ? realpath(tmpPath, nullptr) : nullptr;
+                if (stagingDirectory != nullptr)
                 {
-                    std::string dacSymLink(tmpPath);
+                    std::string dacSymLink(stagingDirectory);
+                    free(stagingDirectory);
+                    dacSymLink.append(DIRECTORY_SEPARATOR_STR_A);
                     dacSymLink.append(NETCORE_DAC_DLL_NAME_A);
 
                     // Check if the DAC file already exists in the temp directory because

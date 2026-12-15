@@ -41,7 +41,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           [xml]$result = Get-Content -Raw "$env:RUNNER_TEMP/diagnostics-tests/local-assets.trx"
           $cases = @($result.TestRun.Results.UnitTestResult)
-          if ($cases.Count -lt 10 -or @($cases | Where-Object outcome -ne 'Passed').Count) {
+          if ($cases.Count -lt 11 -or @($cases | Where-Object outcome -ne 'Passed').Count) {
             throw "Expected the local asset validation cases to execute and pass."
           }
       - name: Compile the Windows x64 native SOS extensions

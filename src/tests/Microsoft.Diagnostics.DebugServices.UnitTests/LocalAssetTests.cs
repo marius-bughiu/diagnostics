@@ -10,6 +10,32 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
     public class LocalAssetTests
     {
         [Fact]
+        public void StagedSymbolsAreReusedAndRemovedOnShutdown()
+        {
+            var shutdown = new ServiceEvent();
+            var staging = new StagedSymbolFiles(shutdown);
+            using var source = new MemoryStream(new byte[] { 1, 2, 3 });
+            string first = staging.GetOrCreate("v1", "library.pdb", source);
+            string second;
+            try
+            {
+                Assert.Equal(first, staging.GetOrCreate("v1", "library.pdb", source));
+                Assert.Equal(source.ToArray(), File.ReadAllBytes(first));
+                source.Position = 0;
+                second = staging.GetOrCreate("v2", "library.pdb", source);
+                Assert.NotEqual(first, second);
+                Assert.Equal(source.ToArray(), File.ReadAllBytes(second));
+            }
+            finally
+            {
+                shutdown.Fire();
+            }
+            Assert.False(File.Exists(first));
+            Assert.False(File.Exists(second));
+            Assert.Null(staging.GetOrCreate("v1", "library.pdb", source));
+        }
+
+        [Fact]
         public void ExplicitRuntimeDirectorySelectsLocalAssetByFileName()
         {
             string directory = Path.GetFullPath("runtime");

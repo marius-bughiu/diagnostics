@@ -35,12 +35,14 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
         public const string SymwebSymbolServer = "https://symweb/";
 
         private readonly IHost _host;
+        private readonly StagedSymbolFiles _stagedFiles;
         private string _defaultSymbolCache;
         private SymbolStore.SymbolStores.SymbolStore _symbolStore;
 
         public SymbolService(IHost host)
         {
             _host = host;
+            _stagedFiles = new StagedSymbolFiles(host.OnShutdownEvent);
             OnChangeEvent = new ServiceEvent();
             // dbgeng's console can not handle the async logging (Tracer output on another thread than the main one).
             Tracer.Enable = host.HostType != HostType.DbgEng;
@@ -421,21 +423,10 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                         // If the downloaded doesn't already exists on disk in the cache, then write it to a temporary location.
                         if (!PathUtilities.IsSafeAbsoluteLocalPath(downloadFilePath) || !File.Exists(downloadFilePath))
                         {
-                            string tempDirectory = Path.GetTempPath();
-                            if (!PathUtilities.IsSafeAbsoluteLocalPath(tempDirectory))
-                            {
-                                Trace.TraceError($"Symbol staging directory is not a local absolute path: {tempDirectory}");
-                                return null;
-                            }
-                            downloadFilePath = Path.Combine(tempDirectory, Path.GetRandomFileName() + "-" + PathUtilities.GetFileName(key.FullPathName));
-                            using (Stream destinationStream = File.OpenWrite(downloadFilePath))
-                            {
-                                file.Stream.CopyTo(destinationStream);
-                            }
-                            Trace.WriteLine($"Downloaded symbol file {key.FullPathName}");
+                            downloadFilePath = _stagedFiles.GetOrCreate(key.Index, key.FullPathName, file.Stream);
                         }
                     }
-                    catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException)
+                    catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
                     {
                         Trace.TraceError("{0}: {1}", file.FileName, ex.Message);
                         downloadFilePath = null;
