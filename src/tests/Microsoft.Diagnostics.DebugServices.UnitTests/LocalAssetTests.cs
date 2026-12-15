@@ -182,7 +182,7 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             using FileStream stream = File.OpenRead(module);
             using var reader = new PEReader(stream);
             SymbolStoreKey key = PEFileKeyGenerator.GetKey(Path.GetFileName(module),
-                (uint)reader.PEHeaders.CoffHeader.TimeDateStamp, (uint)reader.PEHeaders.PEHeader.SizeOfImage);
+                unchecked((uint)reader.PEHeaders.CoffHeader.TimeDateStamp), (uint)reader.PEHeaders.PEHeader.SizeOfImage);
             var checks = new List<string>();
             using var store = new AutomaticDirectorySymbolStore(Tracer.Instance, null, directory, path =>
             {
