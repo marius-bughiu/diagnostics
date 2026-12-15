@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace Microsoft.Diagnostics.DebugServices.Implementation
 {
@@ -18,6 +19,31 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
             shutdown.RegisterOneShot(Cleanup);
         }
 
+        internal string GetExisting(string index)
+        {
+            lock (_paths)
+            {
+                return GetExistingUnderLock(index);
+            }
+        }
+
+        private string GetExistingUnderLock(string index) =>
+            _paths.TryGetValue(index, out string path) && PathUtilities.IsSafeAbsoluteLocalPath(path) && File.Exists(path) ? path : null;
+
+        internal static string ResolveStagingDirectory(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory) || PathUtilities.IsRemoteOrDevicePath(directory))
+            {
+                return null;
+            }
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                // Unix permits TMPDIR to name a directory relative to the process working directory.
+                directory = Path.GetFullPath(directory);
+            }
+            return PathUtilities.IsSafeAbsoluteLocalPath(directory) ? directory : null;
+        }
+
         internal string GetOrCreate(string index, string fullPathName, Stream source)
         {
             lock (_paths)
@@ -26,15 +52,16 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
                 {
                     return null;
                 }
-                if (_paths.TryGetValue(index, out string existing) && File.Exists(existing))
+                string existing = GetExistingUnderLock(index);
+                if (existing != null)
                 {
                     return existing;
                 }
 
-                string directory = Path.GetTempPath();
-                if (!PathUtilities.IsSafeAbsoluteLocalPath(directory))
+                string directory = ResolveStagingDirectory(Path.GetTempPath());
+                if (directory is null)
                 {
-                    Trace.TraceError($"Invalid local symbol staging directory: {directory}");
+                    Trace.TraceError("Invalid local symbol staging directory.");
                     return null;
                 }
 
@@ -74,7 +101,10 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
         {
             try
             {
-                File.Delete(path);
+                if (PathUtilities.IsSafeAbsoluteLocalPath(path))
+                {
+                    File.Delete(path);
+                }
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
             {

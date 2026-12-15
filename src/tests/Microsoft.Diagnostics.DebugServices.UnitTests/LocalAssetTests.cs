@@ -9,6 +9,35 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
 {
     public class LocalAssetTests
     {
+        [Theory]
+        [InlineData(DriveType.Fixed, true)]
+        [InlineData(DriveType.Removable, true)]
+        [InlineData(DriveType.Network, false)]
+        [InlineData(DriveType.Unknown, false)]
+        [InlineData(DriveType.NoRootDirectory, false)]
+        public void UsesDriveClassificationBeforeLookingForLocalAssets(DriveType type, bool accepted)
+        {
+            Assert.Equal(accepted, PathUtilities.IsLocalWindowsDrivePath(@"Z:\fixture", root =>
+            {
+                Assert.Equal(@"Z:\", root);
+                return type;
+            }));
+        }
+
+        [Fact]
+        public void ResolvesTemporaryDirectoryUsingHostRules()
+        {
+            const string directory = "symbol-staging";
+            if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
+            {
+                Assert.Null(StagedSymbolFiles.ResolveStagingDirectory(directory));
+            }
+            else
+            {
+                Assert.Equal(Path.GetFullPath(directory), StagedSymbolFiles.ResolveStagingDirectory(directory));
+            }
+        }
+
         [Fact]
         public void StagedSymbolsAreReusedAndRemovedOnShutdown()
         {
@@ -19,6 +48,8 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             string second;
             try
             {
+                Assert.Equal(first, staging.GetExisting("v1"));
+                Assert.Null(staging.GetExisting("unknown"));
                 Assert.Equal(first, staging.GetOrCreate("v1", "library.pdb", source));
                 Assert.Equal(source.ToArray(), File.ReadAllBytes(first));
                 source.Position = 0;
@@ -30,6 +61,7 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             {
                 shutdown.Fire();
             }
+            Assert.Null(staging.GetExisting("v1"));
             Assert.False(File.Exists(first));
             Assert.False(File.Exists(second));
             Assert.Null(staging.GetOrCreate("v1", "library.pdb", source));

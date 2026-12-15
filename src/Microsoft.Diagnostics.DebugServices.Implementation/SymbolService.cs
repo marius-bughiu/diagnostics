@@ -410,6 +410,12 @@ namespace Microsoft.Diagnostics.DebugServices.Implementation
 
             if (IsSymbolStoreEnabled)
             {
+                string staged = _stagedFiles.GetExisting(key.Index);
+                if (staged != null)
+                {
+                    return staged;
+                }
+
                 using SymbolStoreFile file = GetSymbolStoreFile(key);
                 if (file != null)
                 {

@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace Microsoft.Diagnostics.DebugServices
@@ -35,13 +36,23 @@ namespace Microsoft.Diagnostics.DebugServices
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                return path.Length >= 3 &&
-                    IsAsciiLetter(path[0]) &&
-                    path[1] == ':' &&
-                    IsDirectorySeparator(path[2]);
+                return IsLocalWindowsDrivePath(path, root => new DriveInfo(root).DriveType);
             }
 
             return path[0] == '/';
+        }
+
+        internal static bool IsLocalWindowsDrivePath(string path, Func<string, DriveType> getDriveType)
+        {
+            if (string.IsNullOrEmpty(path) || path.Length < 3 || !IsAsciiLetter(path[0]) ||
+                path[1] != ':' || !IsDirectorySeparator(path[2]))
+            {
+                return false;
+            }
+
+            // Query only the drive root. Do not probe a candidate file on a mapped drive.
+            var type = getDriveType(path.Substring(0, 2) + "\\");
+            return type is DriveType.Fixed or DriveType.Removable or DriveType.CDRom or DriveType.Ram;
         }
 
         private static bool IsDirectorySeparator(char character) => character is '\\' or '/';

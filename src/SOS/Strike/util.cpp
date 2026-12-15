@@ -253,11 +253,15 @@ static bool IsSafeAbsoluteLocalPathImpl(const T* path)
 #ifdef FEATURE_PAL
     return path[0] == '/';
 #else
-    return path[1] != '\0' &&
-        path[2] != '\0' &&
-        ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
-        path[1] == ':' &&
-        isDirectorySeparator(path[2]);
+    if (!((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) ||
+        path[1] != ':' || !isDirectorySeparator(path[2]))
+    {
+        return false;
+    }
+
+    WCHAR root[] = { static_cast<WCHAR>(path[0]), L':', L'\\', L'\0' };
+    UINT type = ::GetDriveTypeW(root);
+    return type == DRIVE_FIXED || type == DRIVE_REMOVABLE || type == DRIVE_CDROM || type == DRIVE_RAMDISK;
 #endif
 }
 
