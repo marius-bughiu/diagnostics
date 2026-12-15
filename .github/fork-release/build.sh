@@ -33,26 +33,22 @@ for version in "$tool_version" "$client_version"; do
         exit 1
     }
 done
-tool_props=("${build_props[@]}")
-client_props=("${build_props[@]}")
-if [[ -n "$tool_version" ]]; then
-    tool_props+=("-p:PackageVersion=$tool_version" "-p:InformationalVersion=$tool_version")
-fi
-if [[ -n "$client_version" ]]; then
-    client_props+=("-p:PackageVersion=$client_version" "-p:InformationalVersion=$client_version")
-fi
+# Apply version stamps to their owning projects so tool packages use the same
+# client assembly as its standalone NuGet package.
+build_props+=("-p:CustomAfterMicrosoftCommonTargets=$PWD/.github/fork-release/package-versions.targets"
+             "-p:ForkDiagnosticsToolVersion=$tool_version" "-p:ForkDiagnosticsClientVersion=$client_version")
 library=src/Microsoft.Diagnostics.NETCore.Client/Microsoft.Diagnostics.NETCore.Client.csproj
-./dotnet.sh pack "$library" -c Release -o "$stage/packages" "${client_props[@]}"
+./dotnet.sh pack "$library" -c Release -o "$stage/packages" "${build_props[@]}"
 
 # These projects pack their managed tool payload. SOS and dump have a separate
 # multi-OS native aggregation step; a single Linux build cannot pack them intact.
 tools=(dotnet-counters dotnet-gcdump dotnet-stack dotnet-trace)
 for tool in "${tools[@]}"; do
     project="src/Tools/$tool/$tool.csproj"
-    ./dotnet.sh pack "$project" -c Release -o "$stage/packages" "${tool_props[@]}"
+    ./dotnet.sh pack "$project" -c Release -o "$stage/packages" "${build_props[@]}"
     publish="$scratch/$tool"
     ./dotnet.sh publish "$project" -c Release -r linux-x64 --self-contained false \
-        -p:BundleTools=true -o "$publish" "${tool_props[@]}"
+        -p:BundleTools=true -o "$publish" "${build_props[@]}"
     # This pinned tooling targets net6.0 and can run on a .NET 8 host with major roll-forward.
     DOTNET_ROLL_FORWARD=Major "$publish/$tool" --help >/dev/null
     cp LICENSE.TXT THIRD-PARTY-NOTICES.TXT "$publish/"
