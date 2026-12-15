@@ -35,7 +35,9 @@ for version in "$tool_version" "$client_version"; do
 done
 # Apply version stamps to their owning projects so tool packages use the same
 # client assembly as its standalone NuGet package.
-build_props+=("-p:CustomAfterMicrosoftCommonTargets=$PWD/.github/fork-release/package-versions.targets"
+version_targets="$PWD/.github/fork-release/package-versions.targets"
+build_props+=("-p:CustomAfterMicrosoftCommonTargets=$version_targets"
+             "-p:CustomAfterMicrosoftCommonCrossTargetingTargets=$version_targets"
              "-p:ForkDiagnosticsToolVersion=$tool_version" "-p:ForkDiagnosticsClientVersion=$client_version")
 library=src/Microsoft.Diagnostics.NETCore.Client/Microsoft.Diagnostics.NETCore.Client.csproj
 ./dotnet.sh pack "$library" -c Release -o "$stage/packages" "${build_props[@]}"
