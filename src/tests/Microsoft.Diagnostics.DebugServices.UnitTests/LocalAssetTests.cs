@@ -50,6 +50,42 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             }
         }
 
+        [Theory]
+        [InlineData(".")]
+        [InlineData("..")]
+        [InlineData("name.")]
+        [InlineData("name ")]
+        [InlineData("name:part")]
+        public void RequiresLiteralWindowsComponentNamesBeforeReadingAttributes(string component)
+        {
+            string path = @"C:\fixture\" + component;
+            var calls = new List<string>();
+            Assert.False(PathUtilities.HasSafeWindowsComponents(path, candidate =>
+            {
+                calls.Add(candidate);
+                return FileAttributes.Directory;
+            }));
+            Assert.Equal(new[] { @"C:\fixture" }, calls);
+        }
+
+        [Fact]
+        public void MissingWindowsCandidatesAreAllowed()
+        {
+            const string path = @"C:\fixture";
+            Assert.True(PathUtilities.HasSafeWindowsComponents(path, _ => throw new FileNotFoundException()));
+            Assert.True(PathUtilities.HasSafeWindowsComponents(path, _ => throw new DirectoryNotFoundException()));
+        }
+
+        [Fact]
+        public void UninspectableWindowsCandidatesAreRejected()
+        {
+            const string path = @"C:\fixture";
+            Assert.False(PathUtilities.HasSafeWindowsComponents(path, _ => throw new UnauthorizedAccessException()));
+            Assert.False(PathUtilities.HasSafeWindowsComponents(path, _ => throw new IOException()));
+            Assert.False(PathUtilities.HasSafeWindowsComponents(path, _ => throw new ArgumentException()));
+            Assert.False(PathUtilities.HasSafeWindowsComponents(path, _ => throw new NotSupportedException()));
+        }
+
         [Fact]
         public void ResolvesTemporaryDirectoryUsingHostRules()
         {
@@ -117,10 +153,16 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             }
         }
 
+        private static string NewLocalFixturePath()
+        {
+            string root = Path.DirectorySeparatorChar == '\\' ? Path.GetPathRoot(Environment.SystemDirectory) : "/";
+            return Path.Combine(root, Guid.NewGuid().ToString("N"));
+        }
+
         [Fact]
         public void ExplicitRuntimeDirectorySelectsLocalAssetByFileName()
         {
-            string directory = Path.GetFullPath("runtime");
+            string directory = NewLocalFixturePath();
             Assert.Equal(Path.Combine(directory, "dac.dll"),
                 Implementation.Runtime.GetLocalCandidatePath("symbols/dac.dll", directory, null));
         }
@@ -128,7 +170,7 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
         [Fact]
         public void LocalRuntimeModuleSuppliesDefaultDirectory()
         {
-            string directory = Path.GetFullPath("runtime");
+            string directory = NewLocalFixturePath();
             Assert.Equal(Path.Combine(directory, "dac.dll"),
                 Implementation.Runtime.GetLocalCandidatePath("dac.dll", null, Path.Combine(directory, "coreclr.dll")));
         }
@@ -136,7 +178,7 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
         [Fact]
         public void LocalAssemblySuppliesDirectoryForPdbFileName()
         {
-            string directory = Path.GetFullPath("symbols");
+            string directory = NewLocalFixturePath();
             Assert.Equal(Path.Combine(directory, "library.pdb"),
                 SymbolService.GetLocalPdbPath(Path.Combine(directory, "library.dll"), "obj/library.pdb"));
             Assert.Null(SymbolService.GetLocalPdbPath("library.dll", "library.pdb"));
@@ -151,7 +193,7 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
         [InlineData(@"C:folder")]
         public void NonLocalRootsAreRejectedBeforeAssetSelection(string root)
         {
-            string local = Path.GetFullPath("runtime");
+            string local = NewLocalFixturePath();
             Assert.False(PathUtilities.IsSafeAbsoluteLocalPath(root));
             Assert.Null(Implementation.Runtime.GetLocalCandidatePath("dac.dll", root, Path.Combine(local, "coreclr.dll")));
             Assert.Null(Implementation.Runtime.GetLocalCandidatePath("dac.dll", null, root));
