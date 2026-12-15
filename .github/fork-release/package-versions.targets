@@ -1,0 +1,11 @@
+<Project>
+  <!-- Apply each stamp only to its own project, including the client embedded in the tools. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Microsoft.Diagnostics.NETCore.Client' and '$(ForkDiagnosticsClientVersion)' != ''">
+    <PackageVersion>$(ForkDiagnosticsClientVersion)</PackageVersion>
+    <InformationalVersion>$(ForkDiagnosticsClientVersion)</InformationalVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="('$(MSBuildProjectName)' == 'dotnet-counters' or '$(MSBuildProjectName)' == 'dotnet-gcdump' or '$(MSBuildProjectName)' == 'dotnet-stack' or '$(MSBuildProjectName)' == 'dotnet-trace') and '$(ForkDiagnosticsToolVersion)' != ''">
+    <PackageVersion>$(ForkDiagnosticsToolVersion)</PackageVersion>
+    <InformationalVersion>$(ForkDiagnosticsToolVersion)</InformationalVersion>
+  </PropertyGroup>
+</Project>

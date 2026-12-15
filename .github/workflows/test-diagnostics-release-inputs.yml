@@ -1,0 +1,55 @@
+name: Verify diagnostics release packages and tools
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - .github/fork-release/**
+      - .github/workflows/test-diagnostics-release-inputs.yml
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 8.0.134
+      - name: Build all five release packages and four Linux tools from source
+        env:
+          RELEASE_STAGE: ${{ runner.temp }}/stage
+        run: |
+          mkdir "$RELEASE_STAGE"
+          bash .github/fork-release/build.sh
+      - name: Verify the original package family, CLR identities and tool versions
+        env:
+          RELEASE_STAGE: ${{ runner.temp }}/stage
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
+          DOTNET_ROLL_FORWARD: Major
+        run: pwsh -NoLogo -NoProfile -File .github/fork-release/test-package-identities.ps1
+
+      - name: Check out the pinned Forever CLR package preparation tool
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: marius-bughiu/dotnet
+          ref: 5569420106d1fec0511082104e3e9caa088bb998
+          path: .fork-tools
+          sparse-checkout: .github/fork-release
+          persist-credentials: false
+      - name: Prepare and run all five public train packages
+        env:
+          RELEASE_STAGE: ${{ runner.temp }}/stage
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open(".github/fork-release/version.json"))["clientPackageVersion"].rsplit(".forever.",1)[1])')
+          [[ "$version" =~ ^1[0-9]{3}$ && "$version" -ge 1010 ]]
+          train="10.0.$(((version - 1000) / 10))"
+          revision=$((version % 10))
+          if ((revision)); then train="$train-r$revision"; fi
+          python3 .fork-tools/.github/fork-release/packages.py "$RELEASE_STAGE" "$RUNNER_TEMP/prepared" "$GITHUB_REPOSITORY" "$SOURCE_COMMIT" --prefix Forever --train-version "$train" --source-root .
+          pwsh -NoLogo -NoProfile -File .github/fork-release/test-package-identities.ps1 -PreparedDirectory "$RUNNER_TEMP/prepared"
