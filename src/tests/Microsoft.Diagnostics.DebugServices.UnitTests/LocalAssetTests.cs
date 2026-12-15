@@ -34,6 +34,22 @@ namespace Microsoft.Diagnostics.DebugServices.UnitTests
             Assert.Null(SymbolService.GetLocalPdbPath("library.dll", "library.pdb"));
         }
 
+        [Theory]
+        [InlineData(@"\\")]
+        [InlineData(@"//")]
+        [InlineData(@"/\")]
+        [InlineData(@"\/")]
+        [InlineData(@"\\?\")]
+        [InlineData(@"C:folder")]
+        public void NonLocalRootsAreRejectedBeforeAssetSelection(string root)
+        {
+            string local = Path.GetFullPath("runtime");
+            Assert.False(PathUtilities.IsSafeAbsoluteLocalPath(root));
+            Assert.Null(Implementation.Runtime.GetLocalCandidatePath("dac.dll", root, Path.Combine(local, "coreclr.dll")));
+            Assert.Null(Implementation.Runtime.GetLocalCandidatePath("dac.dll", null, root));
+            Assert.Null(SymbolService.GetLocalPdbPath(root, "library.pdb"));
+        }
+
         [Fact]
         public void RelativeModuleNamesDoNotSelectAWorkingDirectory()
         {
